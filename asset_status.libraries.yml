@@ -34,3 +34,8 @@ units:
   dependencies:
     - core/drupal
     - core/drupalSettings
+
+placement:
+  css:
+    component:
+      css/asset_placement.css: {}

@@ -28,3 +28,9 @@ services:
       - '@entity_type.manager'
       - '@database'
       - '@asset_status.availability'
+
+  asset_status.placement:
+    class: Drupal\asset_status\Service\AssetPlacement
+    arguments:
+      - '@entity_type.manager'
+      - '@database'

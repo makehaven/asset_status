@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Drupal\asset_status\Service\AssetPlacement;
 use Drupal\Core\Cache\Cache;
 use Drupal\Core\Entity\Display\EntityViewDisplayInterface;
 use Drupal\Core\Entity\Entity\EntityViewDisplay;
@@ -165,16 +166,139 @@ function asset_status_handle_node_status_change(EntityInterface $entity, bool $i
 /**
  * Implements hook_node_view().
  *
+ * On a full tool page: borrows the parent tool's documentation for a unit,
+ * says which room and zone the tool sits in, and leaves Gone tools out of the
+ * "Related Items" list.
+ */
+function asset_status_node_view(array &$build, EntityInterface $node, EntityViewDisplayInterface $display, string $view_mode): void {
+  if (!$node instanceof NodeInterface || $node->bundle() !== 'item' || $view_mode !== 'full') {
+    return;
+  }
+  _asset_status_unit_view($build, $node);
+  _asset_status_placement_view($build, $node, $display);
+  _asset_status_hide_retired_set_items($build);
+  // A zone that starts or stops listing this tool, or a listed tool that goes
+  // Gone or comes back, is a save of another item node.
+  $build['#cache']['tags'] = Cache::mergeTags($build['#cache']['tags'] ?? [], ['node_list:item']);
+}
+
+/**
+ * Says where the tool is: its room and zone, then the free-text spot.
+ *
+ * Replaces the plain "Location" field when a room or zone lists the tool;
+ * otherwise the Location field shows as it always has.
+ */
+function _asset_status_placement_view(array &$build, NodeInterface $node, EntityViewDisplayInterface $display): void {
+  /** @var \Drupal\asset_status\Service\AssetPlacement $placement */
+  $placement = \Drupal::service('asset_status.placement');
+  $trail = array_values(array_filter($placement->trail($node), static fn (NodeInterface $n) => $n->access('view')));
+  if (!$trail) {
+    return;
+  }
+
+  $spot = '';
+  if ($node->hasField('field_item_location') && !$node->get('field_item_location')->isEmpty() && $node->get('field_item_location')->access('view')) {
+    $spot = trim((string) $node->get('field_item_location')->value);
+  }
+  elseif (isset($build['field_item_location'])) {
+    // A unit borrowed its tool's Location above; keep that as the spot.
+    $units = \Drupal::service('asset_status.units');
+    $parent = $units->isUnit($node) ? $units->getParent($node) : NULL;
+    if ($parent && $parent->hasField('field_item_location') && !$parent->get('field_item_location')->isEmpty()) {
+      $spot = trim((string) $parent->get('field_item_location')->value);
+    }
+  }
+
+  $links = [];
+  foreach ($trail as $i => $container) {
+    if ($i > 0) {
+      $links[] = ['#markup' => '<span class="asset-placement__sep" aria-hidden="true">›</span>'];
+    }
+    $links[] = [
+      '#type' => 'link',
+      '#title' => $container->label(),
+      '#url' => $container->toUrl(),
+    ];
+  }
+
+  $component = $display->getComponent('field_item_location');
+  $build['asset_status_placement'] = [
+    '#type' => 'container',
+    '#attributes' => ['class' => ['asset-placement']],
+    '#weight' => $component['weight'] ?? 1,
+    'label' => [
+      '#type' => 'html_tag',
+      '#tag' => 'div',
+      '#value' => t('Location'),
+      '#attributes' => ['class' => ['asset-placement__label']],
+    ],
+    'trail' => [
+      '#type' => 'container',
+      '#attributes' => ['class' => ['asset-placement__trail']],
+      'links' => $links,
+    ],
+    '#attached' => ['library' => ['asset_status/placement']],
+  ];
+  if ($spot !== '') {
+    $build['asset_status_placement']['spot'] = [
+      '#type' => 'html_tag',
+      '#tag' => 'div',
+      '#value' => $spot,
+      '#attributes' => ['class' => ['asset-placement__spot']],
+    ];
+  }
+  unset($build['field_item_location']);
+  foreach ($trail as $container) {
+    $build['#cache']['tags'] = Cache::mergeTags($build['#cache']['tags'] ?? [], $container->getCacheTags());
+  }
+}
+
+/**
+ * Leaves tools marked Gone (or unpublished) out of the "Related Items" list.
+ *
+ * The set itself keeps them: history and the booking hierarchy still use it.
+ */
+function _asset_status_hide_retired_set_items(array &$build): void {
+  if (empty($build['field_item_set'])) {
+    return;
+  }
+  /** @var \Drupal\asset_status\Service\AssetPlacement $placement */
+  $placement = \Drupal::service('asset_status.placement');
+  $items = $build['field_item_set']['#items'] ?? NULL;
+  $kept = [];
+  foreach (\Drupal\Core\Render\Element::children($build['field_item_set']) as $delta) {
+    // Formatters keep the field delta as the render key.
+    $child = $build['field_item_set'][$delta]['#node'] ?? ($items instanceof FieldItemListInterface ? $items->get((int) $delta)?->entity : NULL);
+    if ($child instanceof NodeInterface && $placement->isRetired($child)) {
+      $build['#cache']['tags'] = Cache::mergeTags($build['#cache']['tags'] ?? [], $child->getCacheTags());
+    }
+    else {
+      $kept[] = $build['field_item_set'][$delta];
+    }
+    unset($build['field_item_set'][$delta]);
+  }
+  // The field template walks deltas from 0 and stops at the first gap, so
+  // what is kept must be renumbered.
+  foreach ($kept as $delta => $element) {
+    $build['field_item_set'][$delta] = $element;
+  }
+  if (!$kept) {
+    // Nothing left to show: drop the field so the empty "Related Items"
+    // fieldset is not rendered.
+    $build['field_item_set']['#access'] = FALSE;
+  }
+}
+
+/**
+ * A unit page borrows its tool's documentation.
+ *
  * A unit page (one machine of a multi-unit tool) is thin by design: its own
  * fields hold only what is per machine. So that a label on the machine can
  * point straight at the unit, the full page borrows the parent tool's
  * documentation — description, badge, instructions, manuals, videos — for
  * every field the unit leaves empty, and says which tool it is part of.
  */
-function asset_status_node_view(array &$build, EntityInterface $node, EntityViewDisplayInterface $display, string $view_mode): void {
-  if (!$node instanceof NodeInterface || $node->bundle() !== 'item' || $view_mode !== 'full') {
-    return;
-  }
+function _asset_status_unit_view(array &$build, NodeInterface $node): void {
   /** @var \Drupal\asset_status\Service\UnitManager $units */
   $units = \Drupal::service('asset_status.units');
   if (!$units->isUnit($node)) {
@@ -258,6 +382,16 @@ function asset_status_views_query_alter(ViewExecutable $view, QueryPluginBase $q
     "$base.nid NOT IN (SELECT c.entity_id FROM {node__field_item_category} c WHERE c.field_item_category_target_id = :asset_status_unit_tid AND c.deleted = 0)",
     [':asset_status_unit_tid' => $tid]
   );
+
+  // Zones are places, not tools: members browse tools by interest area, and a
+  // zone card ("Woodworking Portable Power Tools", "No badge required") read
+  // as a tool. Zones stay on /rooms/zones; each tool page names its zone.
+  if ($view->id() === 'equipment' && ($zone_tid = \Drupal::service('asset_status.placement')->termId('item_category', AssetPlacement::ZONE_CATEGORY_LABEL))) {
+    $query->addWhereExpression(0,
+      "$base.nid NOT IN (SELECT z.entity_id FROM {node__field_item_category} z WHERE z.field_item_category_target_id = :asset_status_zone_tid AND z.deleted = 0)",
+      [':asset_status_zone_tid' => $zone_tid]
+    );
+  }
 }
 
 /**

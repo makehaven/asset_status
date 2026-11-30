@@ -1,0 +1,18 @@
+/* "Location" line on a tool page: the room and zone it sits in, then the
+   free-text spot. Tokens come from the MakeHaven theme's tokens.css. */
+.asset-placement {
+  margin-bottom: 1rem;
+}
+.asset-placement__label {
+  font-weight: 700;
+}
+.asset-placement__trail a {
+  color: var(--mh-color-brand-primary, #8b1919);
+}
+.asset-placement__sep {
+  margin: 0 0.35em;
+  color: var(--mh-color-neutral-600, #616161);
+}
+.asset-placement__spot {
+  color: var(--mh-color-neutral-600, #616161);
+}
