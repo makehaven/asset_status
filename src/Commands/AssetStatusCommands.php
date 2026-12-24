@@ -6,6 +6,8 @@ namespace Drupal\asset_status\Commands;
 
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\asset_status\Service\StaleStatusMonitor;
+use Drupal\asset_status\ToolProfile;
+use Drupal\node\NodeInterface;
 use Drush\Commands\DrushCommands;
 
 /**
@@ -169,6 +171,56 @@ final class AssetStatusCommands extends DrushCommands {
         array_slice($covered_rows, 0, $limit)
       );
     }
+  }
+
+  /**
+   * Fills empty tool profile fields from a tool profile file.
+   *
+   * For the first run: the Makerspace Network already copied these facts from
+   * the public tool pages. Never overwrites a field that has a value, and never
+   * marks limits as checked, because nobody has checked them.
+   *
+   * @param string $file
+   *   Path to the JSON file, such as data/tools/makehaven.json from
+   *   makehaven/makerspace-network.
+   *
+   * @command asset-status:import-tool-profile
+   * @option save Save the values instead of only listing them.
+   * @usage drush asset-status:import-tool-profile makehaven.json
+   * @usage drush asset-status:import-tool-profile makehaven.json --save
+   */
+  public function importToolProfile(string $file, array $options = ['save' => FALSE]): void {
+    $data = is_readable($file) ? json_decode((string) file_get_contents($file), TRUE) : NULL;
+    if (!is_array($data) || ($data['schema'] ?? '') !== ToolProfile::SCHEMA) {
+      throw new \InvalidArgumentException('Not a tool profile file: ' . $file);
+    }
+    $storage = $this->entityTypeManager->getStorage('node');
+    $changed = 0;
+    foreach ($data['tools'] ?? [] as $tool) {
+      if (!preg_match('/^item-(\d+)$/', $tool['id'] ?? '', $m)) {
+        continue;
+      }
+      $node = $storage->load((int) $m[1]);
+      if (!$node instanceof NodeInterface || $node->bundle() !== 'item') {
+        $this->logger()->warning('No tool page for ' . $tool['id'] . ' (' . ($tool['name'] ?? '') . ')');
+        continue;
+      }
+      $set = [];
+      foreach (ToolProfile::fields($tool) as $field => $value) {
+        if ($node->hasField($field) && $node->get($field)->isEmpty()) {
+          $node->set($field, $value);
+          $set[] = $field;
+        }
+      }
+      if ($set) {
+        $changed++;
+        $this->output()->writeln($node->label() . ': ' . implode(', ', $set));
+        if ($options['save']) {
+          $node->save();
+        }
+      }
+    }
+    $this->output()->writeln(($options['save'] ? 'Saved ' : 'Would change ') . $changed . ' tool(s).');
   }
 
 }

@@ -5,7 +5,10 @@ core_version_requirement: ^10 || ^11
 package: Makerspace
 configure: asset_status.maintenance_dashboard
 dependencies:
+  - drupal:datetime
+  - drupal:field
   - drupal:node
+  - drupal:options
   - drupal:taxonomy
   - drupal:user
   - drupal:workflows
