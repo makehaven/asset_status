@@ -34,3 +34,10 @@ services:
     arguments:
       - '@entity_type.manager'
       - '@database'
+
+  asset_status.tool_profile:
+    class: Drupal\asset_status\Service\ToolProfileBuilder
+    arguments:
+      - '@entity_type.manager'
+      - '@asset_status.units'
+      - '@config.factory'

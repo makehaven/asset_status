@@ -23,6 +23,24 @@ maintenance logging module.
   stays reachable by URL. After enabling it on an index, reindex that index
   (`drush sapi-r site_content && drush sapi-i site_content`).
 
+## Tool profile for the Makerspace Network
+
+`/makerspace-tools.json` publishes what each tool can make, in the
+[tool profile format](https://github.com/makehaven/makerspace-network/blob/main/docs/TOOLS.md),
+so makers and AI assistants can check a design against our machines. It holds only
+what an anonymous visitor can see, and only tools with **Process** set.
+
+1. `drush updb` adds the fields (work area, materials, banned materials, thickness,
+   accuracy, file formats) to the item type. Export configuration afterwards.
+2. `drush asset-status:import-tool-profile makehaven.json` lists the values already
+   gathered from our public pages; add `--save` to fill in the empty fields.
+3. Someone who knows each tool corrects its limits and sets **Limits checked on**.
+4. Only then set `endpoints.tools` on MakeHaven's record in `makerspace-network`.
+   From that point this file decides which tools we have, so a tool with no
+   Process set disappears from the shared list.
+
+`php tests/tool-profile.php` checks the conversion without Drupal.
+
 ## Install & local development
 
 1. Pull the package through Composer (the main repo already references it):

@@ -2,6 +2,10 @@
 
 declare(strict_types=1);
 
+use Drupal\asset_status\ToolProfile;
+use Drupal\field\Entity\FieldConfig;
+use Drupal\field\Entity\FieldStorageConfig;
+use Drupal\node\Entity\NodeType;
 use Drupal\taxonomy\Entity\Term;
 
 /**
@@ -140,4 +144,111 @@ function asset_status_update_10005(): void {
     }
   }
   $config->save(TRUE);
+}
+
+/**
+ * Adds the fields a tool page needs to say what it can make.
+ *
+ * They feed /makerspace-tools.json, which the Makerspace Network reads. All are
+ * optional; a tool with no "Process" set is simply not in the file.
+ */
+function asset_status_update_10006(): string {
+  return _asset_status_add_tool_profile_fields();
+}
+
+/**
+ * Creates the tool profile fields on the item content type, if missing.
+ */
+function _asset_status_add_tool_profile_fields(): string {
+  if (!NodeType::load('item')) {
+    return 'No item content type, so no fields were added.';
+  }
+  $materials = ToolProfile::MATERIALS;
+  $decimal = ['precision' => 10, 'scale' => 4];
+  $fields = [
+    'field_item_capability' => ['list_string', 1, 'Process', 'What this tool does, for the makerspace network. Leave empty to keep the tool off the shared list.', ['allowed_values' => [
+      'plastics_forming' => 'Plastics forming and casting (injection, vacuum, resin)',
+      'three_d_printing_fdm' => '3D printing — FDM',
+      'three_d_printing_resin' => '3D printing — resin / SLA',
+      'three_d_printing_powder' => '3D printing — powder / SLS / metal',
+      'three_d_scanning' => '3D scanning',
+      'laser_cutting' => 'Laser cutting / engraving (CO2)',
+      'laser_fiber' => 'Fiber laser (metal marking / cutting)',
+      'cnc_router' => 'CNC router (sheet goods)',
+      'cnc_mill' => 'CNC mill (metal)',
+      'cnc_lathe' => 'CNC lathe',
+      'waterjet' => 'Waterjet cutting',
+      'plasma_cutting' => 'Plasma cutting',
+      'vinyl_cutting' => 'Vinyl cutting',
+      'pcb_fabrication' => 'PCB fabrication',
+      'electronics_bench' => 'Electronics bench / soldering / SMD rework',
+      'amateur_radio' => 'Amateur radio',
+      'woodworking_hand' => 'Woodworking — hand tools',
+      'woodworking_machine' => 'Woodshop — table saw, jointer, planer, bandsaw',
+      'wood_turning' => 'Wood turning / lathe',
+      'metalworking_machine' => 'Machine shop — manual mill and lathe',
+      'welding_mig_tig' => 'Welding — MIG / TIG',
+      'sheet_metal' => 'Sheet metal — brake, shear, roller',
+      'blacksmithing' => 'Blacksmithing / forge',
+      'foundry_casting' => 'Foundry / metal casting',
+      'jewelry' => 'Jewelry / small metals',
+      'textiles_sewing' => 'Sewing and textiles',
+      'embroidery_machine' => 'Machine embroidery',
+      'weaving_fiber' => 'Weaving and fiber arts',
+      'screen_printing' => 'Screen printing',
+      'printmaking' => 'Printmaking — relief, intaglio, letterpress',
+      'large_format_printing' => 'Large-format printing',
+      'ceramics' => 'Ceramics / kiln',
+      'glass_work' => 'Glass — stained, fusing, lampwork',
+      'leatherwork' => 'Leatherwork',
+      'painting_finishing' => 'Paint booth / finishing',
+      'photography_darkroom' => 'Photography / darkroom',
+      'audio_recording' => 'Audio recording',
+      'video_production' => 'Video production / studio',
+      'computer_workstations' => 'CAD / computer workstations',
+      'bike_repair' => 'Bicycle repair',
+      'general_repair' => 'General repair / repair café',
+      'biolab' => 'Community bio lab',
+      'wet_lab' => 'Wet lab / chemistry',
+    ]]],
+    'field_item_work_x' => ['decimal', 1, 'Work area, long side', 'The largest part it can really take, not the size of the machine.', $decimal],
+    'field_item_work_y' => ['decimal', 1, 'Work area, short side', '', $decimal],
+    'field_item_work_z' => ['decimal', 1, 'Work area, height or clearance', '', $decimal],
+    'field_item_work_unit' => ['list_string', 1, 'Unit', 'For the work area, thickness and accuracy. Inches if empty.', ['allowed_values' => ['in' => 'inches', 'mm' => 'mm']]],
+    'field_item_materials' => ['list_string', -1, 'Materials it takes', '', ['allowed_values' => $materials]],
+    'field_item_materials_banned' => ['list_string', -1, 'Materials that must not go in it', 'If a material is in both lists, the ban wins.', ['allowed_values' => $materials]],
+    'field_item_materials_note' => ['string', 1, 'Materials note', 'Why something is banned, or a condition.', ['max_length' => 255]],
+    'field_item_max_thickness' => ['string', -1, 'Thickest material', 'One per line item, such as "acrylic: 0.5" or "wood: 6 mm, two passes". Use the material names from the network list: ' . implode(', ', array_keys($materials)) . '.', ['max_length' => 255]],
+    'field_item_tolerance' => ['decimal', 1, 'Accuracy, plus or minus', 'What a trained member can expect, not the brochure figure.', $decimal],
+    'field_item_file_formats' => ['string', -1, 'File formats', 'Such as DXF, SVG, STEP.', ['max_length' => 60]],
+    'field_item_limits_checked' => ['datetime', 1, 'Limits checked on', 'Set this when someone who knows the tool has confirmed the limits above.', ['datetime_type' => 'date']],
+  ];
+  $added = [];
+  foreach ($fields as $name => [$type, $cardinality, $label, $help, $settings]) {
+    if (!FieldStorageConfig::loadByName('node', $name)) {
+      FieldStorageConfig::create([
+        'field_name' => $name,
+        'entity_type' => 'node',
+        'type' => $type,
+        'cardinality' => $cardinality,
+        'settings' => $settings,
+      ])->save();
+    }
+    if (!FieldConfig::loadByName('node', 'item', $name)) {
+      FieldConfig::create([
+        'field_name' => $name,
+        'entity_type' => 'node',
+        'bundle' => 'item',
+        'label' => $label,
+        'description' => $help,
+      ])->save();
+      $added[] = $name;
+    }
+  }
+  $form = \Drupal::service('entity_display.repository')->getFormDisplay('node', 'item');
+  foreach ($added as $i => $name) {
+    $form->setComponent($name, ['weight' => 100 + $i]);
+  }
+  $form->save();
+  return $added ? 'Added ' . implode(', ', $added) . '. Export configuration to keep them.' : 'The fields were already there.';
 }

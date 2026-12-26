@@ -56,3 +56,10 @@ asset_status.quick_status_update:
     node: \d+
   options:
     _admin_route: TRUE
+
+asset_status.tool_profile:
+  path: '/makerspace-tools.json'
+  defaults:
+    _controller: '\Drupal\asset_status\Controller\ToolProfileController::file'
+  requirements:
+    _access: 'TRUE'

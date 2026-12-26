@@ -22,6 +22,9 @@ asset_status.settings:
   type: config_object
   label: 'Asset status settings'
   mapping:
+    tool_profile_host:
+      type: string
+      label: 'Host id in the Makerspace Network'
     history_access_mode:
       type: string
       label: 'History access mode'
